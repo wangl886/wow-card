@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>WOW 卡密管理系统 - 重定向中...</title>
+		<!-- Bootstrap 5.3 CSS -->
+		<link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet" />
+		<!-- Bootstrap Icons -->
+		<link href="/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet" />
+		<style>
+			body {
+				background: #f8fafc;
+				min-height: 100vh;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+			}
+			.redirect-container {
+				background: white;
+				border-radius: 12px;
+				box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+				border: 1px solid #e2e8f0;
+				padding: 3rem;
+				text-align: center;
+				max-width: 400px;
+				width: 100%;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="redirect-container">
+			<i class="bi bi-key-fill display-1 text-primary mb-3"></i>
+			<h2 class="mb-3">WOW 卡密管理系统</h2>
+			<div class="spinner-border text-primary mb-3" role="status">
+				<span class="visually-hidden">重定向中...</span>
+			</div>
+			<p class="text-muted">正在检查登录状态，请稍候...</p>
+		</div>
+
+		<!-- Bootstrap 5.3 JS -->
+		<script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+		<script>
+			// 页面加载完成后立即重定向
+			document.addEventListener('DOMContentLoaded', function () {
+				// 检查登录状态
+				const loginData = localStorage.getItem('wow_login_data');
+
+				if (loginData) {
+					try {
+						const data = JSON.parse(loginData);
+						// 检查登录是否过期（24小时）
+						const loginTime = new Date(data.login_time);
+						const now = new Date();
+						const hoursDiff = (now - loginTime) / (1000 * 60 * 60);
+
+						if (hoursDiff < 24) {
+							// 登录未过期，根据权限跳转
+							window.location.href = 'manage.html';
+							return;
+						}
+					} catch (error) {
+						console.error('解析登录数据失败:', error);
+					}
+					// 清除过期的登录数据
+					localStorage.removeItem('wow_login_data');
+				}
+
+				// 未登录或登录过期，跳转到登录页面
+				window.location.href = 'login.html';
+			});
+		</script>
+	</body>
+</html>

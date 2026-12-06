@@ -1,0 +1,80 @@
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { describe, expect, it, vi } from 'vitest';
+import { GET } from '../src/app/route';
+
+function page(name: string, login?: { is_admin: boolean }) {
+  const storage = new Map<string, string>();
+  if (login) storage.set('wow_login_data', JSON.stringify({
+    keycard_code: login.is_admin ? 'TESTADMIN1' : 'TESTUSER01',
+    login_time: new Date().toISOString(),
+    ...login,
+  }));
+  const nodes = new Map<string, any>();
+  const document = {
+    addEventListener: vi.fn(),
+    getElementById: (id: string) => {
+      if (!nodes.has(id)) nodes.set(id, { style: {}, textContent: '', disabled: false, value: '', valueAsNumber: 1 });
+      return nodes.get(id);
+    },
+    querySelector: () => ({ style: {}, disabled: false, innerHTML: '' }),
+    createElement: () => ({ innerHTML: '', style: {} }),
+  };
+  const fetch = vi.fn(async () => new Response(JSON.stringify({
+    success: true,
+    data: { message: '登录验证成功', data: { keycard_code: 'TESTADMIN1', status: 'admin', is_admin: true, permissions: 'all' } },
+  }), { status: 200 }));
+  const context = vm.createContext({
+    document, fetch, Headers, console,
+    window: { location: { href: '' } },
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+  });
+  vm.runInContext(readFileSync('public/config.js', 'utf8'), context);
+  const html = readFileSync(`public/${name}.html`, 'utf8');
+  for (const script of html.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g)) {
+    vm.runInContext(script[1], context);
+  }
+  return { context, document, storage, fetch };
+}
+
+describe('migrated management pages', () => {
+  it('redirects the service homepage to the management entry', () => {
+    const response = GET(new Request('https://cards.example.test/'));
+    expect(response.status).toBe(307);
+    expect(response.headers.get('Location')).toBe('https://cards.example.test/index.html');
+  });
+
+  it('uses the existing nested login response and the same-origin API', async () => {
+    const { context, document, storage, fetch } = page('login');
+    document.getElementById('keycardInput').value = 'TESTADMIN1';
+    await vm.runInContext('handleLogin({ preventDefault() {} })', context);
+    expect(fetch.mock.calls[0]?.[0]).toBe('/api/v1/admin/login');
+    expect(JSON.parse(storage.get('wow_login_data')!)).toMatchObject({ is_admin: true, keycard_code: 'TESTADMIN1' });
+    expect(context.window.location.href).toBe('manage.html');
+  });
+
+  it('redirects regular users away from generation and settings pages', () => {
+    const generate = page('generate', { is_admin: false });
+    expect(vm.runInContext('checkLoginStatus()', generate.context)).toBe(false);
+    expect(generate.context.window.location.href).toBe('manage.html');
+    const settings = page('settings', { is_admin: false });
+    expect(vm.runInContext('checkAdminAccess()', settings.context)).toBe(false);
+    expect(settings.context.window.location.href).toBe('manage.html');
+  });
+
+  it('escapes notes and devices when rendering cards', () => {
+    const { context } = page('manage', { is_admin: true });
+    const html = vm.runInContext(`createKeycardRow({
+      code: 'TESTUSER01', status: 'active', permissions: [], total_logins: 1,
+      current_device: '<svg/onload=alert(1)>', device_list: ['<img src=x onerror=alert(1)>'],
+      notes: '<img src=x onerror=alert(1)>', created_by: 'TESTADMIN1'
+    }).innerHTML`, context);
+    expect(html).not.toContain('<img src=x');
+    expect(html).not.toContain('<svg/onload');
+    expect(html).toContain('&lt;img');
+  });
+});

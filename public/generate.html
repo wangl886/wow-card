@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>WOW 卡密管理系统 - 卡密生成</title>
+		<!-- Bootstrap 5.3 CSS -->
+		<link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet" />
+		<!-- Bootstrap Icons -->
+		<link href="/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet" />
+		<!-- 自定义样式 -->
+		<link href="styles.css" rel="stylesheet" />
+	</head>
+	<body>
+		<div class="container-fluid">
+			<!-- 顶部导航栏 -->
+			<nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
+				<div class="container-fluid">
+					<div class="navbar-nav ms-auto">
+						<a class="nav-link me-3" href="manage.html" id="navManage" style="display: none">
+							<i class="bi bi-list-ul me-1"></i>
+							卡密管理
+						</a>
+						<span class="navbar-text me-3" id="userInfo">
+							<i class="bi bi-person-circle me-1"></i>
+							<span id="userStatus">加载中...</span>
+						</span>
+						<button class="btn btn-outline-light btn-sm" onclick="logout()">
+							<i class="bi bi-box-arrow-right me-1"></i>
+							退出登录
+						</button>
+					</div>
+				</div>
+			</nav>
+
+			<!-- 主要内容区域 -->
+			<div class="row justify-content-center">
+				<div class="col-lg-6 col-xl-5">
+					<div class="card shadow-sm">
+						<div class="card-header bg-success text-white">
+							<h5 class="card-title mb-0">
+								<i class="bi bi-plus-circle me-2"></i>
+								卡密生成
+							</h5>
+						</div>
+						<div class="card-body">
+							<form id="generateForm">
+								<!-- 权限配置 -->
+								<div class="mb-3">
+									<label class="form-label fw-bold">权限配置</label>
+									<div id="permissionConfigs">
+										<!-- 权限配置项将在这里动态生成 -->
+									</div>
+									<button type="button" class="btn btn-outline-primary btn-sm mt-2" onclick="addPermissionConfig()">
+										<i class="bi bi-plus me-1"></i>
+										添加权限
+									</button>
+								</div>
+
+								<div class="mb-3">
+									<label for="generateCount" class="form-label fw-bold">生成数量</label>
+									<input type="number" class="form-control" id="generateCount" min="1" max="100" step="1" value="1" required aria-describedby="generateCountHelp" />
+									<div id="generateCountHelp" class="form-text">每次可生成 1–100 张，使用相同的权限配置。</div>
+								</div>
+
+								<!-- 生成按钮 -->
+								<button type="submit" class="btn btn-success w-100" id="generateBtn">
+									<span id="btnNormalState">
+										<i class="bi bi-key me-2"></i>
+										生成卡密
+									</span>
+									<span id="btnLoadingState" style="display: none">
+										<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+										生成中...
+									</span>
+								</button>
+							</form>
+
+							<!-- 生成结果显示 -->
+							<div id="generateResult" class="mt-3" style="display: none">
+								<div class="alert alert-success">
+									<h6 class="alert-heading" id="generateResultTitle">
+										<i class="bi bi-check-circle me-2"></i>
+										生成成功！
+									</h6>
+									<div class="mb-2">
+										<button type="button" class="btn btn-sm btn-outline-success" onclick="copyToClipboard()">
+											<i class="bi bi-clipboard me-1"></i>复制全部
+										</button>
+									</div>
+									<pre class="mb-0 overflow-auto" style="max-height: 320px"><code id="generatedCode" class="fs-5 fw-bold"></code></pre>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- Toast 通知容器 -->
+		<div class="toast-container position-fixed bottom-0 end-0 p-3">
+			<!-- 成功通知 -->
+			<div id="successToast" class="toast" role="alert" aria-live="assertive" aria-atomic="true">
+				<div class="toast-header bg-success text-white">
+					<i class="bi bi-check-circle me-2"></i>
+					<strong class="me-auto">成功</strong>
+					<button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Close"></button>
+				</div>
+				<div class="toast-body" id="successToastBody">操作成功</div>
+			</div>
+
+			<!-- 错误通知 -->
+			<div id="errorToast" class="toast" role="alert" aria-live="assertive" aria-atomic="true">
+				<div class="toast-header bg-danger text-white">
+					<i class="bi bi-exclamation-circle me-2"></i>
+					<strong class="me-auto">错误</strong>
+					<button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Close"></button>
+				</div>
+				<div class="toast-body" id="errorToastBody">操作失败，请重试</div>
+			</div>
+		</div>
+
+		<!-- Bootstrap 5.3 JS -->
+		<script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+		<!-- 全局配置 -->
+		<script src="config.js"></script>
+		<script>
+			// 全局变量
+			let userLoginData = null;
+			let permissionConfigCounter = 0;
+			let isGenerating = false;
+
+			// 页面加载完成后初始化
+			document.addEventListener('DOMContentLoaded', function () {
+				initializeApp();
+			});
+
+			/**
+			 * 初始化应用
+			 */
+			function initializeApp() {
+				console.log('初始化卡密生成页面...');
+
+				// 检查登录状态
+				if (!checkLoginStatus()) {
+					return;
+				}
+
+				// 绑定事件监听器
+				bindEventListeners();
+
+				// 初始化权限配置区域
+				initializePermissionConfigs();
+
+				// 显示用户信息
+				displayUserInfo();
+
+
+			}
+
+			/**
+			 * 检查登录状态
+			 */
+			function checkLoginStatus() {
+				const loginData = localStorage.getItem('wow_login_data');
+				if (!loginData) {
+					// 未登录，跳转到登录页面
+					window.location.href = 'login.html';
+					return false;
+				}
+
+				try {
+					userLoginData = JSON.parse(loginData);
+					// 检查登录是否过期（24小时）
+					const loginTime = new Date(userLoginData.login_time);
+					const now = new Date();
+					const hoursDiff = (now - loginTime) / (1000 * 60 * 60);
+
+					if (!Number.isFinite(hoursDiff) || hoursDiff < 0 || hoursDiff >= 24) {
+						// 登录过期
+						localStorage.removeItem('wow_login_data');
+						window.location.href = 'login.html';
+						return false;
+					}
+
+                    if (userLoginData.is_admin !== true) {
+                        window.location.href = 'manage.html';
+                        return false;
+                    }
+                    return true;
+				} catch (error) {
+					console.error('解析登录数据失败:', error);
+					localStorage.removeItem('wow_login_data');
+					window.location.href = 'login.html';
+					return false;
+				}
+			}
+
+			/**
+			 * 绑定事件监听器
+			 */
+			function bindEventListeners() {
+				// 卡密生成表单提交
+				document.getElementById('generateForm').addEventListener('submit', handleGenerateSubmit);
+				document.getElementById('generateCount').addEventListener('input', updateGenerateState);
+			}
+
+			/**
+			 * 初始化权限配置区域
+			 */
+			function initializePermissionConfigs() {
+				// 默认添加一个权限配置项
+				addPermissionConfig();
+			}
+
+			/**
+			 * 显示用户信息
+			 */
+            function displayUserInfo() {
+                document.getElementById('userStatus').textContent = `管理员 (${userLoginData.keycard_code})`;
+                document.getElementById('navManage').style.display = 'block';
+            }
+
+            function updateGenerateState() {
+                const count = document.getElementById('generateCount').valueAsNumber;
+                const validCount = Number.isInteger(count) && count >= 1 && count <= 100;
+                document.getElementById('generateBtn').disabled = isGenerating || !validCount;
+            }
+
+			/**
+			 * 添加权限配置项
+			 */
+			function addPermissionConfig() {
+				const container = document.getElementById('permissionConfigs');
+				const configId = ++permissionConfigCounter;
+
+				const configDiv = document.createElement('div');
+				configDiv.className = 'permission-config-item border rounded p-3 mb-3';
+				configDiv.setAttribute('data-config-id', configId);
+
+				// 根据用户权限决定可选的权限选项
+				let permissionOptions = '';
+				Object.entries(CONFIG.PERMISSIONS).forEach(([id, config]) => {
+					permissionOptions += `<option value="${id}">${config.icon} ${config.name}</option>`;
+				});
+
+				configDiv.innerHTML = `
+					<div class="row">
+						<div class="col-md-5">
+							<label class="form-label">权限名称</label>
+							<select class="form-select" name="permission_name_${configId}" required onchange="updateGenerateState()">
+								<option value="">请选择权限</option>
+								${permissionOptions}
+							</select>
+						</div>
+						<div class="col-md-5">
+							<label class="form-label">权限类型</label>
+							<select class="form-select" name="permission_type_${configId}" required onchange="updateGenerateState()">
+								<option value="">请选择类型</option>
+								${'<option value="temporary" selected>测试</option><option value="monthly">月卡</option><option value="quarterly">季卡</option><option value="halfyearly">半年卡</option><option value="yearly">年卡</option><option value="permanent">永久</option>'}
+							</select>
+						</div>
+						<div class="col-md-2 d-flex align-items-end">
+							<button type="button" class="btn btn-outline-danger btn-sm w-100" onclick="removePermissionConfig(${configId})">
+								<i class="bi bi-trash"></i>
+							</button>
+						</div>
+					</div>
+				`;
+
+				container.appendChild(configDiv);
+				updateGenerateState();
+			}
+
+			/**
+			 * 移除权限配置项
+			 */
+			function removePermissionConfig(configId) {
+				const configItem = document.querySelector(`[data-config-id="${configId}"]`);
+				if (configItem) {
+					configItem.remove();
+				}
+
+				// 如果没有配置项了，添加一个默认的
+				const container = document.getElementById('permissionConfigs');
+				if (container.children.length === 0) {
+					addPermissionConfig();
+				}
+
+				// 更新生成按钮状态
+				updateGenerateState();
+			}
+
+			/**
+			 * 处理生成表单提交
+			 */
+			async function handleGenerateSubmit(event) {
+				event.preventDefault();
+				if (isGenerating) return;
+				const count = document.getElementById('generateCount').valueAsNumber;
+				if (!Number.isInteger(count) || count < 1 || count > 100) {
+					showError('生成数量必须为 1 到 100 的整数');
+					return;
+				}
+
+				// 显示loading状态
+				showLoading();
+
+				// 收集权限配置
+				const permissions = collectPermissionConfigs();
+				if (!permissions || permissions.length === 0) {
+					showError('请至少配置一个权限');
+					hideLoading();
+					return;
+				}
+
+				// 验证权限配置
+				if (!validatePermissionConfigs(permissions)) {
+					hideLoading();
+					return;
+				}
+
+				try {
+					const response = await authorizedFetch(`${CONFIG.API_BASE_URL}/keycards/generate`, {
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/json',
+						},
+						body: JSON.stringify({
+							permissions,
+							count,
+							creator_keycard_code: userLoginData.keycard_code,
+						}),
+					});
+
+					const res = await response.json();
+					const result = res.data;
+
+					if (response.ok) {
+						showGenerateResult(result.data.codes);
+						showSuccess(`成功生成 ${result.data.count} 张卡密`);
+
+					} else {
+						showError(res.error || '生成失败');
+					}
+				} catch (error) {
+					showError('网络错误，请重试');
+				} finally {
+					// 无论成功还是失败，都要隐藏loading状态
+					hideLoading();
+				}
+			}
+
+			/**
+			 * 收集权限配置
+			 */
+			function collectPermissionConfigs() {
+				const container = document.getElementById('permissionConfigs');
+				const permissions = [];
+
+				Array.from(container.children).forEach((item) => {
+					const configId = item.getAttribute('data-config-id');
+					const nameSelect = item.querySelector(`select[name="permission_name_${configId}"]`);
+					const typeSelect = item.querySelector(`select[name="permission_type_${configId}"]`);
+
+					if (nameSelect && typeSelect && nameSelect.value && typeSelect.value) {
+						permissions.push({
+							name: parseInt(nameSelect.value),
+							type: typeSelect.value,
+						});
+					}
+				});
+
+				return permissions;
+			}
+
+			/**
+			 * 验证权限配置
+			 */
+			function validatePermissionConfigs(permissions) {
+				// 检查是否有重复的权限
+				const permissionNames = permissions.map((p) => p.name);
+				const uniqueNames = [...new Set(permissionNames)];
+
+				if (permissionNames.length !== uniqueNames.length) {
+					showError('不能配置重复的权限');
+					return false;
+				}
+
+				return true;
+			}
+
+			/**
+			 * 显示生成结果
+			 */
+			function showGenerateResult(codes) {
+				const resultDiv = document.getElementById('generateResult');
+				const codeElement = document.getElementById('generatedCode');
+
+				codeElement.textContent = codes.join('\n');
+				document.getElementById('generateResultTitle').textContent = `成功生成 ${codes.length} 张卡密`;
+				resultDiv.style.display = 'block';
+			}
+
+			/**
+			 * 复制到剪贴板
+			 */
+			function copyToClipboard() {
+				const code = document.getElementById('generatedCode').textContent;
+
+				if (navigator.clipboard) {
+					navigator.clipboard
+						.writeText(code)
+						.then(() => {
+							showSuccess('卡密已复制到剪贴板');
+						})
+						.catch(() => {
+							fallbackCopyToClipboard(code);
+						});
+				} else {
+					fallbackCopyToClipboard(code);
+				}
+			}
+
+			/**
+			 * 备用复制方法
+			 */
+			function fallbackCopyToClipboard(text) {
+				const textArea = document.createElement('textarea');
+				textArea.value = text;
+				document.body.appendChild(textArea);
+				textArea.select();
+
+				try {
+					document.execCommand('copy');
+					showSuccess('卡密已复制到剪贴板');
+				} catch (err) {
+					showError('复制失败，请手动复制');
+				}
+
+				document.body.removeChild(textArea);
+			}
+
+			/**
+			 * 显示loading状态
+			 */
+			function showLoading() {
+				isGenerating = true;
+				updateGenerateState();
+				const btnNormalState = document.getElementById('btnNormalState');
+				const btnLoadingState = document.getElementById('btnLoadingState');
+
+				// 隐藏正常状态，显示loading状态
+				btnNormalState.style.display = 'none';
+				btnLoadingState.style.display = 'inline-block';
+			}
+
+			/**
+			 * 隐藏loading状态
+			 */
+			function hideLoading() {
+				isGenerating = false;
+				updateGenerateState();
+				const btnNormalState = document.getElementById('btnNormalState');
+				const btnLoadingState = document.getElementById('btnLoadingState');
+
+				// 显示正常状态，隐藏loading状态
+				btnNormalState.style.display = 'inline-block';
+				btnLoadingState.style.display = 'none';
+			}
+
+			/**
+			 * 显示成功消息
+			 */
+			function showSuccess(message) {
+				const toast = document.getElementById('successToast');
+				const body = document.getElementById('successToastBody');
+				body.textContent = message;
+
+				const bsToast = new bootstrap.Toast(toast);
+				bsToast.show();
+			}
+
+			/**
+			 * 显示错误消息
+			 */
+			function showError(message) {
+				const toast = document.getElementById('errorToast');
+				const body = document.getElementById('errorToastBody');
+				body.textContent = message;
+
+				const bsToast = new bootstrap.Toast(toast);
+				bsToast.show();
+			}
+
+			/**
+			 * 退出登录
+			 */
+			function logout() {
+				localStorage.removeItem('wow_login_data');
+				window.location.href = 'login.html';
+			}
+		</script>
+	</body>
+</html>

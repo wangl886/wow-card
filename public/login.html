@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>WOW 卡密管理系统 - 登录</title>
+		<!-- Bootstrap 5.3 CSS -->
+		<link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet" />
+		<!-- Bootstrap Icons -->
+		<link href="/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet" />
+		<style>
+			body {
+				background: #f8fafc;
+				min-height: 100vh;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+			}
+			.login-container {
+				background: white;
+				border-radius: 12px;
+				box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+				border: 1px solid #e2e8f0;
+				overflow: hidden;
+				max-width: 400px;
+				width: 100%;
+			}
+			.login-header {
+				background: #2d3748;
+				color: white;
+				padding: 2rem;
+				text-align: center;
+			}
+			.login-body {
+				padding: 2rem;
+			}
+			.form-control {
+				border-radius: 8px;
+				border: 1px solid #e2e8f0;
+				padding: 0.75rem 1rem;
+				transition: all 0.2s ease;
+			}
+			.form-control:focus {
+				border-color: #3182ce;
+				box-shadow: 0 0 0 0.2rem rgba(49, 130, 206, 0.25);
+			}
+			.btn-login {
+				background: #3182ce;
+				border: none;
+				border-radius: 8px;
+				padding: 0.75rem 2rem;
+				font-weight: 600;
+				transition: all 0.2s ease;
+			}
+			.btn-login:hover {
+				background: #2c5282;
+			}
+			.alert {
+				border-radius: 8px;
+				border: none;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="login-container">
+			<div class="login-header">
+				<i class="bi bi-key-fill fs-1 mb-3"></i>
+				<h2 class="mb-0">WOW 卡密管理系统</h2>
+				<p class="mb-0 mt-2 opacity-75">请输入您的卡密进行登录</p>
+			</div>
+			<div class="login-body">
+				<form id="loginForm">
+					<div class="mb-3">
+						<label for="keycardInput" class="form-label fw-bold"> <i class="bi bi-key me-2"></i>卡密 </label>
+						<input
+							type="text"
+							class="form-control"
+							id="keycardInput"
+							name="keycard_code"
+							placeholder="请输入10位卡密"
+							maxlength="10"
+							required
+							autocomplete="off"
+						/>
+					</div>
+					<button type="submit" class="btn btn-login text-white w-100">
+						<i class="bi bi-box-arrow-in-right me-2"></i>
+						登录
+					</button>
+				</form>
+
+				<!-- 错误提示 -->
+				<div id="errorAlert" class="alert alert-danger mt-3" style="display: none">
+					<i class="bi bi-exclamation-circle me-2"></i>
+					<span id="errorMessage">登录失败，请重试</span>
+				</div>
+
+				<!-- 加载状态 -->
+				<div id="loadingSpinner" class="text-center mt-3" style="display: none">
+					<div class="spinner-border text-primary" role="status">
+						<span class="visually-hidden">登录中...</span>
+					</div>
+					<p class="mt-2 text-muted">验证中，请稍候...</p>
+				</div>
+			</div>
+		</div>
+
+		<!-- Bootstrap 5.3 JS -->
+		<script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+		<!-- 全局配置 -->
+		<script src="config.js"></script>
+		<script>
+			// 页面加载完成后初始化
+			document.addEventListener('DOMContentLoaded', function () {
+				// 检查是否已经登录
+				checkExistingLogin();
+
+				// 绑定登录表单事件
+				document.getElementById('loginForm').addEventListener('submit', handleLogin);
+
+				// 卡密输入框自动转大写
+				document.getElementById('keycardInput').addEventListener('input', function (e) {
+					const start = e.target.selectionStart;
+                    const end = e.target.selectionEnd;
+                    const uppercase = e.target.value.toUpperCase();
+                    if (e.target.value !== uppercase) {
+                        e.target.value = uppercase;
+                        e.target.setSelectionRange(start, end);
+                    }
+				});
+			});
+
+			/**
+			 * 检查是否已经登录
+			 */
+			function checkExistingLogin() {
+				const loginData = localStorage.getItem('wow_login_data');
+				if (loginData) {
+					try {
+						const data = JSON.parse(loginData);
+						// 检查登录是否过期（24小时）
+						const loginTime = new Date(data.login_time);
+						const now = new Date();
+						const hoursDiff = (now - loginTime) / (1000 * 60 * 60);
+
+						if (hoursDiff < 24) {
+							// 登录未过期，直接跳转
+							redirectToAppropriateePage(data.is_admin);
+							return;
+						}
+					} catch (error) {
+						console.error('解析登录数据失败:', error);
+					}
+					// 清除过期的登录数据
+					localStorage.removeItem('wow_login_data');
+				}
+			}
+
+			/**
+			 * 处理登录表单提交
+			 */
+			async function handleLogin(event) {
+				event.preventDefault();
+
+				const keycardInput = document.getElementById('keycardInput');
+				const keycard_code = keycardInput.value.trim();
+
+				if (!keycard_code) {
+					showError('请输入卡密');
+					return;
+				}
+
+				try {
+					showLoading(true);
+					hideError();
+
+					const response = await fetch(`${CONFIG.API_BASE_URL}/admin/login`, {
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/json',
+						},
+						body: JSON.stringify({ keycard_code }),
+					});
+
+					const res = await response.json();
+					const result = res.data;
+					if (response.ok) {
+						// 登录成功，保存登录信息
+						const loginData = {
+							keycard_code: result.data.keycard_code,
+							status: result.data.status,
+							is_admin: result.data.is_admin,
+							permissions: result.data.permissions,
+							login_time: new Date().toISOString(),
+						};
+
+						localStorage.setItem('wow_login_data', JSON.stringify(loginData));
+
+						redirectToAppropriateePage(result.data.is_admin);
+					} else {
+						showError(res.error || '登录失败，请检查卡密是否正确');
+					}
+				} catch (error) {
+					console.error('登录请求失败:', error);
+					showError('网络错误，请重试');
+				} finally {
+					showLoading(false);
+				}
+			}
+
+			/**
+			 * 根据用户权限跳转到相应页面
+			 */
+			function redirectToAppropriateePage(isAdmin) {
+                window.location.href = 'manage.html';
+            }
+
+			/**
+			 * 显示错误信息
+			 */
+			function showError(message) {
+				const errorAlert = document.getElementById('errorAlert');
+				const errorMessage = document.getElementById('errorMessage');
+				errorMessage.textContent = message;
+				errorAlert.style.display = 'block';
+			}
+
+			/**
+			 * 隐藏错误信息
+			 */
+			function hideError() {
+				document.getElementById('errorAlert').style.display = 'none';
+			}
+
+			/**
+			 * 显示/隐藏加载状态
+			 */
+			function showLoading(show) {
+				const spinner = document.getElementById('loadingSpinner');
+				const submitBtn = document.querySelector('button[type="submit"]');
+
+				if (show) {
+					spinner.style.display = 'block';
+					submitBtn.disabled = true;
+					submitBtn.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>登录中...';
+				} else {
+					spinner.style.display = 'none';
+					submitBtn.disabled = false;
+					submitBtn.innerHTML = '<i class="bi bi-box-arrow-in-right me-2"></i>登录';
+				}
+			}
+		</script>
+	</body>
+</html>
