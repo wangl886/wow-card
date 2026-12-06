@@ -42,10 +42,16 @@ function page(name: string, login?: { is_admin: boolean }) {
 }
 
 describe('migrated management pages', () => {
-  it('redirects the service homepage to the management entry', () => {
-    const response = GET(new Request('https://cards.example.test/'));
+  it.each([
+    ['http://0.0.0.0:3000/', 'http://45.149.186.232:3000/'],
+    ['http://127.0.0.1:3000/', 'https://cards.example.test/'],
+    ['https://cards.example.test/', 'https://cards.example.test/'],
+  ])('keeps the browser origin when the server sees %s', (internalUrl, browserUrl) => {
+    const response = GET(new Request(internalUrl));
     expect(response.status).toBe(307);
-    expect(response.headers.get('Location')).toBe('https://cards.example.test/index.html');
+    expect(response.headers.get('Location')).toBe('/index.html');
+    expect(new URL(response.headers.get('Location')!, browserUrl).href)
+      .toBe(new URL('/index.html', browserUrl).href);
   });
 
   it('uses the existing nested login response and the same-origin API', async () => {

@@ -67,6 +67,7 @@ jobs:
             sleep 1
           done
           [ "$ready" = true ]
+          docker exec wow-card-smoke node -e "fetch('http://127.0.0.1:3000/', {redirect:'manual'}).then(r => process.exit(r.status === 307 && r.headers.get('location') === '/index.html' ? 0 : 1)).catch(() => process.exit(1))"
           for path in index.html login.html generate.html manage.html settings.html config.js styles.css vendor/bootstrap/bootstrap.min.css vendor/bootstrap/bootstrap.bundle.min.js vendor/bootstrap-icons/bootstrap-icons.css vendor/bootstrap-icons/fonts/bootstrap-icons.woff2; do
             curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:3000/$path" > /dev/null
           done
