@@ -37,3 +37,21 @@ npm run check:d1
 ## D1 访问
 
 该项目没有 D1 绑定，使用 D1 REST API 和服务端 API Token。它与 Worker 内的 D1 绑定有不同的网络及速率限制特征，且每条数据库语句会产生外部 HTTP 请求。切换生产流量前，应在测试数据库验证完整读写、批量发卡原子性、并发设备绑定和权限过期流程，并确认新主机能稳定访问 Cloudflare API。Cloudflare 将 D1 REST API 定位为偏管理用途并受全局 API 限流，生产负载需先做容量评估。旧数据库中可能仍保留 `points` 列；新后端不再读取或写入该列，避免破坏性迁移。
+
+## Docker 部署
+
+项目提供多阶段 Docker 构建，最终容器只运行 Next.js standalone 服务，并使用非 root 用户。先创建运行时配置：
+
+```sh
+cp .env.docker.example .env.docker
+```
+
+填写 `.env.docker` 中的 D1 API Token 和运行签名私钥后启动：
+
+```sh
+docker compose up -d --build
+docker compose ps
+curl http://127.0.0.1:3000/health
+```
+
+容器监听宿主机的 `3000` 端口。Nginx Proxy Manager 创建 Proxy Host 时，将域名转发到宿主机 `3000` 端口，再由 NPM 申请 HTTPS 证书。`.env.docker` 只用于服务器运行时，不会被 Docker build 复制进镜像，也不应提交到 Git。

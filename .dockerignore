@@ -1,0 +1,11 @@
+node_modules
+.next
+coverage
+.git
+.env
+.env.local
+.env.*.local
+.env.docker
+*.tar.gz
+tsconfig.tsbuildinfo
+npm-debug.log*
