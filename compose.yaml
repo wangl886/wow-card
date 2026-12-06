@@ -1,9 +1,6 @@
 services:
   wow-card-next:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: wow-card-next:latest
+    image: ghcr.io/wangl886/wow-card:${WOW_CARD_IMAGE_TAG:-latest}
     restart: unless-stopped
     env_file:
       - .env.docker

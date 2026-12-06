@@ -40,18 +40,89 @@ npm run check:d1
 
 ## Docker 部署
 
-项目提供多阶段 Docker 构建，最终容器只运行 Next.js standalone 服务，并使用非 root 用户。先创建运行时配置：
+GitHub Actions 负责测试、构建 Linux amd64 镜像并发布到 GHCR；VPS 只拉取镜像运行，无需安装 Node.js 或在 VPS 执行 `npm ci`、`npm run build`。
+
+### GitHub 构建与发布
+
+推送到 `main` 或在 Actions 页面手动运行 **Publish Docker image** 后，工作流会执行：
+
+1. 在 Docker 构建阶段执行项目测试和 Next.js standalone 构建。
+2. 启动非 root 容器，验证 `/health` 返回 200、无效授权请求返回 400。
+3. 验证成功后发布两个标签：
+
+```text
+ghcr.io/wangl886/wow-card:latest
+ghcr.io/wangl886/wow-card:sha-完整提交SHA
+```
+
+工作流使用 GitHub 自动提供的 `GITHUB_TOKEN`，权限为 `contents: read`、`packages: write`。不需要把 Cloudflare API Token 或签名私钥配置到 GitHub Actions；这些凭据只在 VPS 运行时提供。Docker 构建上下文排除了所有 `.env*` 文件。
+
+### VPS 首次启动
+
+第一次镜像发布成功后，在 VPS 项目目录执行。已有仓库时只需 `git pull`：
 
 ```sh
+git clone https://github.com/wangl886/wow-card.git /root/docker/wow-card
+cd /root/docker/wow-card
 cp .env.docker.example .env.docker
+chmod 600 .env.docker
 ```
 
-填写 `.env.docker` 中的 D1 API Token 和运行签名私钥后启动：
+填写 `.env.docker` 中的 D1 配置和原有运行签名私钥。GHCR 镜像如果是私有的，先登录（使用具备该包读取权限、包含 `read:packages` 的 GitHub classic PAT，按提示输入 Token）：
 
 ```sh
-docker compose up -d --build
-docker compose ps
-curl http://127.0.0.1:3000/health
+docker login ghcr.io -u 你的GitHub用户名
 ```
 
-容器监听宿主机的 `3000` 端口。Nginx Proxy Manager 创建 Proxy Host 时，将域名转发到宿主机 `3000` 端口，再由 NPM 申请 HTTPS 证书。`.env.docker` 只用于服务器运行时，不会被 Docker build 复制进镜像，也不应提交到 Git。
+公开镜像无需登录。是否公开由仓库所有者在 GitHub Packages 中决定，本项目的工作流不会改变包可见性。
+
+```sh
+docker compose pull
+docker compose up -d --no-build
+docker compose ps
+curl --fail http://127.0.0.1:3000/health
+```
+
+不要再在 VPS 使用 `docker compose up --build`。`/health` 确认应用服务运行；D1 连接和签名配置仍需通过实际业务验收。
+
+### Nginx Proxy Manager
+
+默认配置将宿主机 `3000` 端口映射到应用容器。NPM 如果运行在另一个 Docker 容器中，可将 Forward Hostname/IP 配置为它能访问的宿主机地址，Forward Port 为 `3000`、Scheme 为 `http`；不能用 NPM 容器自己的 `127.0.0.1` 指向应用。
+
+也可以使用同一个 Docker 网络，通过服务名反代。先查看 NPM 容器的网络名：
+
+```sh
+docker inspect --format '{{json .NetworkSettings.Networks}}' 你的NPM容器名
+```
+
+将下面的网络名替换为实际值，后续每次操作都使用相同的 Compose 文件组合：
+
+```sh
+export NPM_NETWORK=实际NPM网络名
+docker compose -f compose.yaml -f compose.npm.yaml pull
+docker compose -f compose.yaml -f compose.npm.yaml up -d --no-build
+```
+
+NPM 中创建后端 API 的 Proxy Host，Forward Hostname/IP 为 `wow-card-next`，Forward Port 为 `3000`，Scheme 为 `http`，再配置 HTTPS 证书。
+
+### 更新和回滚
+
+更新镜像只需：
+
+```sh
+docker compose pull
+docker compose up -d --no-build
+docker compose ps
+```
+
+如果使用 NPM 共享网络，以上命令也需要带上 `-f compose.yaml -f compose.npm.yaml`。
+
+回滚到某次已发布的提交时，用其完整 SHA 标签：
+
+```sh
+export WOW_CARD_IMAGE_TAG=sha-要回滚的完整提交SHA
+docker compose pull
+docker compose up -d --no-build
+```
+
+恢复跟随 `latest` 时先执行 `unset WOW_CARD_IMAGE_TAG`，再拉取和启动。`.env.docker` 不在镜像中，更新镜像保留 VPS 上的运行配置。

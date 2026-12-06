@@ -1,0 +1,10 @@
+# The network name must match a network already used by Nginx Proxy Manager.
+services:
+  wow-card-next:
+    networks:
+      - npm
+
+networks:
+  npm:
+    external: true
+    name: ${NPM_NETWORK:?Set NPM_NETWORK to the existing Nginx Proxy Manager network name}
