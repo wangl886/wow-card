@@ -287,43 +287,70 @@ export class KeycardDB {
 		return result.length > 0;
 	}
 
-	// 解绑设备（带每日限制，每天6点重置）
-	async unbindDeviceWithLimit(keycardCode: string): Promise<{ success: boolean; message: string }> {
-		const keycard = await this.getKeycardByCode(keycardCode);
-		if (!keycard) {
-			return { success: false, message: '卡密不存在' };
-		}
+	// 每天6点（UTC+8）重置解绑免费次数；当日首次免费，后续每次扣除一天有效时长。
+	async unbindDeviceWithLimit(
+		keycardCode: string,
+		now = new Date(),
+		expectedDevice?: string,
+	): Promise<{ success: boolean; message: string; deductedDays?: number }> {
+		const resetAt = new Date(now);
+		resetAt.setUTCHours(22, 0, 0, 0); // 当日 UTC+8 06:00
+		if (now < resetAt) resetAt.setUTCDate(resetAt.getUTCDate() - 1);
 
-		// 检查今日是否已经解绑过（每天6点重置）
-		if (keycard.last_unbind_at) {
-			const lastUnbind = new Date(keycard.last_unbind_at);
-			const now = new Date();
-
-			// 计算今天的重置时间点（6:00 UTC+8）
-			const resetHour = 6;
-			const todayReset = new Date(now);
-			todayReset.setUTCHours(resetHour - 8, 0, 0, 0); // UTC+8 的 6:00 = UTC 的 22:00（前一天）
-
-			// 如果当前时间在今天6点之前，重置点是昨天6点
-			if (now < todayReset) {
-				todayReset.setDate(todayReset.getDate() - 1);
+		// last_unbind_at 作为并发比较字段，避免两个并发请求都占用当日免费解绑。
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			const keycard = await this.getKeycardByCode(keycardCode);
+			if (!keycard) return { success: false, message: '卡密不存在' };
+			if (!keycard.current_device) return { success: false, message: '当前卡密未绑定设备' };
+			if (expectedDevice && keycard.current_device !== expectedDevice) {
+				return { success: false, message: '设备不匹配' };
 			}
 
-			if (lastUnbind >= todayReset) {
-				return { success: false, message: '每天只能解绑一次设备，每天6点重置' };
+			const alreadyUnboundToday = Boolean(
+				keycard.last_unbind_at && Date.parse(keycard.last_unbind_at) >= resetAt.getTime(),
+			);
+			let deductedDays = 0;
+			let permissions = JSON.parse(keycard.permissions) as PermissionConfig[];
+			const isTestKeycard = keycard.keycard_code.startsWith('C') || keycard.notes === '试用卡';
+			if (alreadyUnboundToday && !isTestKeycard) {
+				const nowMs = now.getTime();
+				let charged = false;
+				permissions = permissions.map((permission) => {
+					const expiry = permission.expires_at ? Date.parse(permission.expires_at) : Number.NaN;
+					if (!permission.is_active || !Number.isFinite(expiry) || expiry <= nowMs) return permission;
+					charged = true;
+					return { ...permission, expires_at: new Date(expiry - 24 * 60 * 60 * 1000).toISOString() };
+				});
+				if (charged) deductedDays = 1;
+			}
+
+			const conditions = [
+				eq(keycards.keycard_code, keycardCode),
+				eq(keycards.current_device, keycard.current_device),
+				keycard.last_unbind_at === null
+					? isNull(keycards.last_unbind_at)
+					: eq(keycards.last_unbind_at, keycard.last_unbind_at),
+			];
+			const updated = await this.db
+				.update(keycards)
+				.set({
+					current_device: '',
+					last_unbind_at: now.toISOString(),
+					...(deductedDays ? { permissions: JSON.stringify(permissions) } : {}),
+				})
+				.where(and(...conditions))
+				.returning({ keycard_code: keycards.keycard_code });
+
+			if (updated.length > 0) {
+				return {
+					success: true,
+					message: deductedDays ? '设备解绑成功，已扣除一天卡密时长' : '设备解绑成功，本次未扣除卡密时长',
+					deductedDays,
+				};
 			}
 		}
 
-		// 执行解绑
-		await this.db
-			.update(keycards)
-			.set({
-				current_device: '',
-				last_unbind_at: new Date().toISOString(),
-			})
-			.where(eq(keycards.keycard_code, keycardCode));
-
-		return { success: true, message: '设备解绑成功' };
+		return { success: false, message: '解绑请求冲突，请重试' };
 	}
 
 	// 更新卡密状态
