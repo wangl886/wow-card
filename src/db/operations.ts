@@ -291,7 +291,6 @@ export class KeycardDB {
 	async unbindDeviceWithLimit(
 		keycardCode: string,
 		now = new Date(),
-		expectedDevice?: string,
 	): Promise<{ success: boolean; message: string; deductedDays?: number }> {
 		const resetAt = new Date(now);
 		resetAt.setUTCHours(22, 0, 0, 0); // 当日 UTC+8 06:00
@@ -302,9 +301,6 @@ export class KeycardDB {
 			const keycard = await this.getKeycardByCode(keycardCode);
 			if (!keycard) return { success: false, message: '卡密不存在' };
 			if (!keycard.current_device) return { success: false, message: '当前卡密未绑定设备' };
-			if (expectedDevice && keycard.current_device !== expectedDevice) {
-				return { success: false, message: '设备不匹配' };
-			}
 
 			const alreadyUnboundToday = Boolean(
 				keycard.last_unbind_at && Date.parse(keycard.last_unbind_at) >= resetAt.getTime(),

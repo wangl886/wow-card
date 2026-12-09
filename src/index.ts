@@ -451,17 +451,14 @@ router.add('POST', '/api/v1/keycards/:code/unbind', async (request: Request, env
 			});
 		}
 
-		// 普通用户必须解绑当前设备；每日首次免费，后续每次扣一天时长。
+		// 登录页自助解绑按卡密解除当前绑定，允许新设备解除旧设备；每日首次免费，后续每次扣一天时长。
 		if (typeof device !== 'string' || !device || device.length > 256) {
 			return errorResponse('设备码无效', 400);
 		}
-		if (keycard.current_device !== device) {
-			return errorResponse('设备不匹配', 403);
-		}
 
-		const result = await keycardDB.unbindDeviceWithLimit(keycard.keycard_code, new Date(), device);
+		const result = await keycardDB.unbindDeviceWithLimit(keycard.keycard_code);
 		if (!result.success) {
-			return errorResponse(result.message, result.message === '设备不匹配' ? 403 : 409);
+			return errorResponse(result.message, result.message === '卡密不存在' ? 404 : 409);
 		}
 
 		return successResponse({

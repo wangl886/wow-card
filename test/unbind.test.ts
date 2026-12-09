@@ -37,6 +37,16 @@ const databaseFor = (record: Keycard) => ({
 }) as any;
 
 describe('device unbind billing', () => {
+	it('unbinds the active device even when the request comes from a different device', async () => {
+		const record = card({ current_device: 'old-computer' });
+		const db = new KeycardDB(databaseFor(record));
+
+		const result = await db.unbindDeviceWithLimit(record.keycard_code, new Date('2026-05-04T14:00:00.000Z'));
+
+		expect(result).toMatchObject({ success: true, deductedDays: 0 });
+		expect(record.current_device).toBe('');
+	});
+
 	it('gives the first daily unbind for free and deducts one day on each later unbind', async () => {
 		const record = card();
 		const db = new KeycardDB(databaseFor(record));
