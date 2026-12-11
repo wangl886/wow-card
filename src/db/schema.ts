@@ -45,7 +45,7 @@ export interface KeycardWithParsedFields extends Omit<Keycard, 'permissions' | '
 
 // 权限持续时间配置
 export const PERMISSION_DURATIONS: Record<PermissionType, number | null> = {
-	temporary: 24 * 1, // 1天
+	temporary: 12, // 12小时
 	monthly: 24 * 30, // 30天
 	quarterly: 24 * 90, // 90天
 	halfyearly: 24 * 180, // 180天

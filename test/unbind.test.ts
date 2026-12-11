@@ -76,6 +76,33 @@ describe('device unbind billing', () => {
 		expect(result).toMatchObject({ success: true, deductedDays: 0 });
 	});
 
+	it('keeps the 06:00 UTC+8 billing boundary across local and UTC date changes', async () => {
+		const cases = [
+			{ last: '2026-12-09T23:00:00+08:00', now: '2026-12-10T05:59:59+08:00', deductedDays: 1 },
+			{ last: '2026-12-10T05:59:59+08:00', now: '2026-12-10T06:00:00+08:00', deductedDays: 0 },
+			{ last: '2026-12-09T14:00:00+08:00', now: '2026-12-10T14:00:00+08:00', deductedDays: 0 },
+			{ last: '2026-12-10T06:00:00+08:00', now: '2026-12-10T07:59:59+08:00', deductedDays: 1 },
+			{ last: '2026-12-10T06:00:00+08:00', now: '2026-12-10T08:00:00+08:00', deductedDays: 1 },
+			{ last: '2026-12-10T06:00:00+08:00', now: '2026-12-10T23:59:59+08:00', deductedDays: 1 },
+			{ last: '2026-12-10T23:59:59+08:00', now: '2026-12-11T00:00:00+08:00', deductedDays: 1 },
+			{ last: '2026-12-31T23:00:00+08:00', now: '2027-01-01T06:00:00+08:00', deductedDays: 0 },
+		];
+		for (const { last, now, deductedDays } of cases) {
+			const record = card({
+				last_unbind_at: new Date(last).toISOString(),
+				permissions: JSON.stringify([
+					{ name: 1, type: 'yearly', granted_at: '2026-01-01T00:00:00.000Z', expires_at: '2027-06-01T00:00:00.000Z', is_active: true },
+				]),
+			});
+			const originalExpiry = Date.parse(JSON.parse(record.permissions)[0].expires_at);
+			const db = new KeycardDB(databaseFor(record));
+			const result = await db.unbindDeviceWithLimit(record.keycard_code, new Date(now));
+
+			expect(result, `last=${last}, now=${now}`).toMatchObject({ success: true, deductedDays });
+			expect(Date.parse(JSON.parse(record.permissions)[0].expires_at)).toBe(originalExpiry - deductedDays * 86_400_000);
+		}
+	});
+
 	it('does not deduct time from test or permanent cards', async () => {
 		const testCard = card({ keycard_code: 'CTEST12345' });
 		const permanentCard = card({
