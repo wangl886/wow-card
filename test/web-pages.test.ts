@@ -83,4 +83,29 @@ describe('migrated management pages', () => {
     expect(html).not.toContain('<svg/onload');
     expect(html).toContain('&lt;img');
   });
+
+  it('selects all filtered cards across virtual rows and preserves selections outside the filter', () => {
+    const { context, document } = page('manage', { is_admin: true });
+    const visibleCheckbox = { checked: false };
+    Object.assign(document, { querySelectorAll: () => [visibleCheckbox] });
+    const selectAll = document.getElementById('selectAllCheckbox');
+    selectAll.checked = true;
+
+    vm.runInContext(`
+      isAdminUser = true;
+      currentDisplayData = [{ code: 'CARD000001' }, { code: 'CARD000002' }];
+      selectedKeycards.add('OTHER00001');
+      toggleSelectAll();
+    `, context);
+    expect(visibleCheckbox.checked).toBe(true);
+    expect(vm.runInContext(`createKeycardRow({
+      code: 'CARD000002', status: 'active', permissions: [], device_list: []
+    }).innerHTML`, context)).toContain('value="CARD000002" checked');
+
+    vm.runInContext(`toggleKeycardSelection({ value: 'CARD000002', checked: false });`, context);
+    expect(selectAll.indeterminate).toBe(true);
+    vm.runInContext('toggleSelectAll()', context);
+    expect(visibleCheckbox.checked).toBe(false);
+    expect(vm.runInContext('[...selectedKeycards]', context)).toEqual(['OTHER00001']);
+  });
 });

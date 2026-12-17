@@ -295,6 +295,55 @@ body {
 	transition: background-color 0.2s ease;
 }
 
+#keycardTableViewport {
+	max-height: min(72vh, 56rem);
+	overflow: auto;
+	overflow-anchor: none;
+}
+
+#keycardTableViewport table {
+	min-width: 1380px;
+	table-layout: fixed;
+}
+
+#keycardTableBody tr[aria-rowindex] {
+	height: var(--keycard-row-height);
+}
+
+#keycardTableBody tr[aria-rowindex] > td {
+	padding-block: 5px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#keycardTableBody .keycard-spacer > td {
+	padding: 0;
+	border: 0;
+	box-shadow: none;
+}
+
+#keycardTableBody .keycard-permissions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	max-height: 60px;
+	overflow: auto;
+}
+
+#keycardTableBody .keycard-permissions .permission-badge {
+	flex: none;
+}
+
+#keycardTableBody .action-buttons {
+	flex-flow: row nowrap;
+}
+
+#keycardTableBody .action-buttons .btn {
+	width: auto;
+	margin-bottom: 0;
+}
+
 /* 操作按钮组重新设计 */
 .action-buttons {
 	display: flex;

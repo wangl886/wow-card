@@ -91,12 +91,25 @@
 
 							<!-- 卡密表格 -->
 							<div id="keycardTableContainer" style="display: none">
-								<div class="table-responsive">
+								<div class="table-responsive" id="keycardTableViewport" role="region" aria-label="卡密列表" tabindex="0">
 									<table class="table table-hover mb-0">
+										<colgroup>
+											<col style="width: 40px">
+											<col span="2" style="width: 136px">
+											<col style="width: 72px">
+											<col>
+											<col style="width: 88px">
+											<col style="width: 176px">
+											<col style="width: 124px">
+											<col style="width: 96px">
+											<col style="width: 136px">
+											<col style="width: 104px">
+											<col style="width: 126px">
+										</colgroup>
 										<thead>
-											<tr>
-												<th width="40">
-													<input type="checkbox" class="form-check-input" id="selectAllCheckbox" onchange="toggleSelectAll()">
+											<tr aria-rowindex="1">
+												<th>
+													<input type="checkbox" class="form-check-input" id="selectAllCheckbox" aria-label="全选当前列表" onchange="toggleSelectAll()">
 												</th>
 												<th>卡密代码</th>
 												<th>创建者</th>
@@ -122,7 +135,8 @@
 											</tr>
 										</thead>
 										<tbody id="keycardTableBody">
-											<!-- 卡密数据将在这里动态生成 -->
+											<tr class="keycard-spacer" aria-hidden="true" hidden><td colspan="12"></td></tr>
+											<tr class="keycard-spacer" aria-hidden="true" hidden><td colspan="12"></td></tr>
 										</tbody>
 									</table>
 								</div>
@@ -295,6 +309,11 @@
 			let currentEditingKeycard = null;
 			let editPermissionConfigCounter = 0;
 			let selectedKeycards = new Set(); // 选中的卡密代码集合
+			const KEYCARD_ROW_HEIGHT = 72;
+			const KEYCARD_OVERSCAN = 5;
+			const renderedKeycardRows = new Map();
+			let currentDisplayData = [];
+			let keycardRenderFrame = null;
 			let isAdminUser = false; // 是否为管理员
 			// 按钮权限控制变量，从localstorage读取
 			let showEditButton = false; // 控制编辑按钮是否显示，默认隐藏
@@ -377,6 +396,11 @@
 			 * 绑定事件监听器
 			 */
 			function bindEventListeners() {
+				const viewport = document.getElementById('keycardTableViewport');
+				viewport.style.setProperty('--keycard-row-height', `${KEYCARD_ROW_HEIGHT}px`);
+				viewport.addEventListener('scroll', scheduleKeycardRender, { passive: true });
+				new ResizeObserver(scheduleKeycardRender).observe(viewport);
+
 				// 搜索输入框
 				document.getElementById('searchInput').addEventListener('input', handleSearchInput);
 
@@ -487,12 +511,12 @@
 					} else {
 						showError(result.error || '加载失败');
 						keycardData = [];
-						showEmptyState();
+						renderKeycardTable([]);
 					}
 				} catch (error) {
 					console.error('加载卡密列表失败:', error);
 					showError('加载卡密列表失败，请重试');
-					showEmptyState();
+					renderKeycardTable([]);
 				} finally {
 					showLoadingSpinner(false);
 				}
@@ -502,30 +526,73 @@
 			 * 渲染卡密表格
 			 */
 			function renderKeycardTable(data) {
-				const tbody = document.getElementById('keycardTableBody');
+				const viewport = document.getElementById('keycardTableViewport');
 				const tableContainer = document.getElementById('keycardTableContainer');
 				const emptyState = document.getElementById('emptyState');
+				const tbody = document.getElementById('keycardTableBody');
+				currentDisplayData = data;
+				for (const row of renderedKeycardRows.values()) removeKeycardRow(row);
+				renderedKeycardRows.clear();
+				updateSelectAllCheckbox();
+				setKeycardSpacerHeight(tbody.firstElementChild, 0);
+				setKeycardSpacerHeight(tbody.lastElementChild, data.length);
 
-				if (!data || data.length === 0) {
+				if (data.length === 0) {
 					showEmptyState();
 					return;
 				}
 
-				// 隐藏空状态，显示表格
 				emptyState.style.display = 'none';
 				tableContainer.style.display = 'block';
+				viewport.scrollTop = 0;
+				tbody.parentElement.setAttribute('aria-rowcount', data.length + 1);
+				renderVisibleKeycards();
+			}
 
-				// 清空现有内容
-				tbody.innerHTML = '';
-
-				// 渲染每一行
-				data.forEach((keycard) => {
-					const row = createKeycardRow(keycard);
-					tbody.appendChild(row);
+			function scheduleKeycardRender() {
+				if (keycardRenderFrame !== null) return;
+				keycardRenderFrame = requestAnimationFrame(() => {
+					keycardRenderFrame = null;
+					renderVisibleKeycards();
 				});
+			}
 
-				// 初始化Bootstrap Popovers
-				initializePopovers();
+			function renderVisibleKeycards() {
+				const viewport = document.getElementById('keycardTableViewport');
+				const count = currentDisplayData.length;
+				if (!count || !viewport.clientHeight) return;
+				const tbody = document.getElementById('keycardTableBody');
+				const visibleHeight = Math.max(0, viewport.clientHeight - tbody.parentElement.tHead.offsetHeight);
+				const start = Math.max(0, Math.floor(viewport.scrollTop / KEYCARD_ROW_HEIGHT) - KEYCARD_OVERSCAN);
+				const end = Math.min(count, Math.ceil((viewport.scrollTop + visibleHeight) / KEYCARD_ROW_HEIGHT) + KEYCARD_OVERSCAN);
+				// 两个占位行撑起完整列表，表头和在视口附近的行仍使用原生表格布局。
+				const topSpacer = tbody.firstElementChild;
+				const bottomSpacer = tbody.lastElementChild;
+				setKeycardSpacerHeight(topSpacer, start);
+				setKeycardSpacerHeight(bottomSpacer, count - end);
+
+				for (const [index, row] of renderedKeycardRows) {
+					if (index >= start && index < end) continue;
+					removeKeycardRow(row);
+					renderedKeycardRows.delete(index);
+				}
+				let nextRow = bottomSpacer;
+				for (let index = end - 1; index >= start; index--) {
+					let row = renderedKeycardRows.get(index);
+					if (!row) {
+						row = createKeycardRow(currentDisplayData[index]);
+						row.setAttribute('aria-rowindex', index + 2);
+						tbody.insertBefore(row, nextRow);
+						renderedKeycardRows.set(index, row);
+						initializePopovers(row);
+					}
+					nextRow = row;
+				}
+			}
+
+			function setKeycardSpacerHeight(spacer, rows) {
+				spacer.hidden = rows === 0;
+				spacer.firstElementChild.style.height = `${rows * KEYCARD_ROW_HEIGHT}px`;
 			}
 
 			/**
@@ -747,8 +814,8 @@
 
 				const selectionCellContent = isAdminUser
 					? `<input type="checkbox" class="form-check-input keycard-checkbox"
-							   value="${escapeHtml(keycard.code)}"
-							   onchange="toggleKeycardSelection(this.value)">`
+							   value="${escapeHtml(keycard.code)}" ${selectedKeycards.has(keycard.code) ? 'checked' : ''}
+							   aria-label="选择卡密 ${escapeHtml(keycard.code)}" onchange="toggleKeycardSelection(this)">`
 					: '<span class="text-muted">-</span>';
 
 						// 获取创建者对应的背景色
@@ -770,7 +837,7 @@
 						<span class="badge ${statusBadgeClass}">${escapeHtml(statusName)}</span>
 					</td>
 					<td>
-						${permissionsHtml || '<span class="text-muted">无权限</span>'}
+						<div class="keycard-permissions">${permissionsHtml || '<span class="text-muted">无权限</span>'}</div>
 					</td>
 					<td>
 						<span class="badge bg-info text-white">${expiryText}</span>
@@ -1205,7 +1272,6 @@
 			// 排序状态管理
 			let currentSortColumn = null;
 			let currentSortDirection = 'asc'; // 'asc' 或 'desc'
-			let currentDisplayData = []; // 当前显示的数据（可能是搜索结果）
 
 			/**
 			 * 表格排序函数
@@ -1502,43 +1568,41 @@
 			/**
 			 * 初始化Bootstrap Popovers
 			 */
-			function initializePopovers() {
-				// 销毁现有的popovers
-				const existingPopovers = document.querySelectorAll('[data-bs-toggle="popover"]');
-				existingPopovers.forEach(element => {
-					const popover = bootstrap.Popover.getInstance(element);
-					if (popover) {
-						popover.dispose();
-					}
-				});
+			function initializePopovers(row) {
+				for (const trigger of row.querySelectorAll('[data-bs-toggle="popover"]')) {
+					new bootstrap.Popover(trigger, {
+						trigger: 'hover',
+						delay: { show: 300, hide: 150 },
+						container: 'body',
+						sanitize: true,
+						placement: 'top',
+						boundary: 'viewport'
+					});
+				}
+			}
 
-				// 初始化新的popovers
-				const popoverTriggerList = document.querySelectorAll('[data-bs-toggle="popover"]');
-				const popoverList = [...popoverTriggerList].map(popoverTriggerEl => new bootstrap.Popover(popoverTriggerEl, {
-					trigger: 'hover',
-					delay: { show: 300, hide: 150 },
-					container: 'body',
-					sanitize: true,
-					placement: 'top',
-					boundary: 'viewport'
-				}));
-
-				console.log(`初始化了 ${popoverList.length} 个 Popovers`);
+			function removeKeycardRow(row) {
+				for (const trigger of row.querySelectorAll('[data-bs-toggle="popover"]')) {
+					bootstrap.Popover.getInstance(trigger)?.dispose();
+				}
+				if (row.contains(document.activeElement)) {
+					document.getElementById('keycardTableViewport').focus({ preventScroll: true });
+				}
+				row.remove();
 			}
 
 			/**
 			 * 切换单个卡密的选择状态
 			 */
-			function toggleKeycardSelection(keycardCode) {
+			function toggleKeycardSelection(checkbox) {
 				if (!isAdminUser) {
 					return;
 				}
 
-				const checkbox = document.querySelector(`input[value="${keycardCode}"]`);
 				if (checkbox.checked) {
-					selectedKeycards.add(keycardCode);
+					selectedKeycards.add(checkbox.value);
 				} else {
-					selectedKeycards.delete(keycardCode);
+					selectedKeycards.delete(checkbox.value);
 				}
 				updateBatchDeleteButton();
 				updateSelectAllCheckbox();
@@ -1552,17 +1616,17 @@
 					return;
 				}
 
-				const selectAllCheckbox = document.getElementById('selectAllCheckbox');
-				const keycardCheckboxes = document.querySelectorAll('.keycard-checkbox');
-
-				keycardCheckboxes.forEach(checkbox => {
-					checkbox.checked = selectAllCheckbox.checked;
-					if (selectAllCheckbox.checked) {
-						selectedKeycards.add(checkbox.value);
+				const checked = document.getElementById('selectAllCheckbox').checked;
+				for (const { code } of currentDisplayData) {
+					if (checked) {
+						selectedKeycards.add(code);
 					} else {
-						selectedKeycards.delete(checkbox.value);
+						selectedKeycards.delete(code);
 					}
-				});
+				}
+				for (const checkbox of document.querySelectorAll('#keycardTableBody .keycard-checkbox')) {
+					checkbox.checked = checked;
+				}
 
 				updateBatchDeleteButton();
 			}
@@ -1571,29 +1635,12 @@
 			 * 更新全选复选框状态
 			 */
 			function updateSelectAllCheckbox() {
-				if (!isAdminUser) {
-					const selectAllCheckbox = document.getElementById('selectAllCheckbox');
-					if (selectAllCheckbox) {
-						selectAllCheckbox.indeterminate = false;
-						selectAllCheckbox.checked = false;
-					}
-					return;
-				}
-
 				const selectAllCheckbox = document.getElementById('selectAllCheckbox');
-				const keycardCheckboxes = document.querySelectorAll('.keycard-checkbox');
-				const checkedCheckboxes = document.querySelectorAll('.keycard-checkbox:checked');
-
-				if (checkedCheckboxes.length === 0) {
-					selectAllCheckbox.indeterminate = false;
-					selectAllCheckbox.checked = false;
-				} else if (checkedCheckboxes.length === keycardCheckboxes.length) {
-					selectAllCheckbox.indeterminate = false;
-					selectAllCheckbox.checked = true;
-				} else {
-					selectAllCheckbox.indeterminate = true;
-					selectAllCheckbox.checked = false;
-				}
+				const allSelected = isAdminUser && currentDisplayData.length > 0 &&
+					currentDisplayData.every(({ code }) => selectedKeycards.has(code));
+				selectAllCheckbox.checked = allSelected;
+				selectAllCheckbox.indeterminate = isAdminUser && !allSelected &&
+					currentDisplayData.some(({ code }) => selectedKeycards.has(code));
 			}
 
 			/**
