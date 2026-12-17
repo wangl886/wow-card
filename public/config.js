@@ -31,6 +31,7 @@ const CONFIG = {
 		halfyearly: { name: '半年卡', icon: '🌗' },
 		yearly: { name: '年卡', icon: '📅' },
 		permanent: { name: '永久', icon: '♾️' },
+		custom: { name: '自定义', icon: '📅' },
 	},
 
 	// 卡密状态

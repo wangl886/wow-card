@@ -8,7 +8,7 @@ import { successResponse, errorResponse, corsResponse, parseJsonBody, extractPat
 import { createDatabaseFactory } from './db/factory';
 import CryptoJS from 'crypto-js';
 import { signRuntimeToken, validRuntimeRequest } from './runtime-token';
-import { permissionTypes } from './db/schema';
+import { MAX_CUSTOM_PERMISSION_DAYS, permissionTypes } from './db/schema';
 import { createRuntimeEnv } from './server/env';
 
 const iv = 'DGJyHRmFAc6BG4zxdW2cb9TJPjt977jT';
@@ -567,6 +567,16 @@ router.add('PUT', '/api/v1/admin/keycards/:code/manage', async (request: Request
 		// 验证输入参数
 		if (status && !['active', 'expired', 'disabled', 'admin'].includes(status)) {
 			return errorResponse('无效的卡密状态', 400);
+		}
+		if (permissions != null) {
+			if (!Array.isArray(permissions) || permissions.some((permission) => !permission ||
+				(permission.type !== 'custom' && !permissionTypes.includes(permission.type)))) {
+				return errorResponse('权限配置无效', 400);
+			}
+			if (permissions.some(({ type, days }) => type === 'custom' &&
+				(!Number.isInteger(days) || days < 1 || days > MAX_CUSTOM_PERMISSION_DAYS))) {
+				return errorResponse(`自定义天数必须为 1 到 ${MAX_CUSTOM_PERMISSION_DAYS} 的整数`, 400);
+			}
 		}
 
 		const { keycardDB } = getDatabase(env);

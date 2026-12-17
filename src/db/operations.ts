@@ -7,7 +7,8 @@ import {
 	type NewKeycard,
 	PERMISSION_DURATIONS,
 	type PermissionConfig,
-	type PermissionType as SchemaPermissionType,
+	type PermissionDuration,
+	type PresetPermissionType,
 } from './schema';
 
 // 卡密相关数据库操作（Drizzle ORM 版本）
@@ -67,7 +68,7 @@ export class KeycardDB {
 
 	// 扣分与整批发卡在同一事务中完成，避免部分成功或并发透支。
 	async createKeycards(
-		permissionConfigs: Array<{ name: number; type: SchemaPermissionType }>,
+		permissionConfigs: Array<{ name: number; type: PresetPermissionType }>,
 		createdBy: string,
 		count: number,
 	): Promise<Keycard[]> {
@@ -211,10 +212,10 @@ export class KeycardDB {
 	}
 
 	// 计算权限过期时间
-	calculatePermissionExpiry(type: SchemaPermissionType, grantedAt: Date): Date | null {
-		const duration = PERMISSION_DURATIONS[type];
-		if (duration === null) return null; // 永久权限
-		return new Date(grantedAt.getTime() + duration * 60 * 60 * 1000);
+	calculatePermissionExpiry(permission: PermissionDuration, grantedAt: Date): Date | null {
+		const hours = permission.type === 'custom' ? permission.days * 24 : PERMISSION_DURATIONS[permission.type];
+		if (hours === null) return null; // 永久权限
+		return new Date(grantedAt.getTime() + hours * 60 * 60 * 1000);
 	}
 
 	// 首次验证时激活权限
@@ -229,7 +230,7 @@ export class KeycardDB {
 		const activatedPermissions = permissions.map((permission: PermissionConfig) => ({
 			...permission,
 			granted_at: now.toISOString(),
-			expires_at: this.calculatePermissionExpiry(permission.type, now)?.toISOString() || null,
+			expires_at: this.calculatePermissionExpiry(permission, now)?.toISOString() ?? null,
 		}));
 
 		// 更新数据库
@@ -369,7 +370,7 @@ export class KeycardDB {
 		updates: {
 			keycard_code?: string;
 			status?: KeycardStatus;
-			permissions?: Array<{ name: number; type: SchemaPermissionType; is_active: boolean }>;
+			permissions?: Array<PermissionDuration & { name: number; is_active: boolean }>;
 			notes?: string;
 		},
 	): Promise<boolean> {
@@ -385,34 +386,25 @@ export class KeycardDB {
 
 		// 更新权限
 		if (updates.permissions) {
-			const existingPermissions = JSON.parse(keycard.permissions) || [];
+			const existingPermissions: PermissionConfig[] = JSON.parse(keycard.permissions) || [];
 
 			const newPermissions = updates.permissions.map((permUpdate) => {
-				const existing = existingPermissions.find((p: PermissionConfig) => p.name === permUpdate.name);
-
-				if (existing) {
-					// 更新现有权限
-					return {
-						...existing,
-						type: permUpdate.type,
-						is_active: permUpdate.is_active,
-						// 如果权限类型改变，重新计算过期时间
-						expires_at:
-							existing.type !== permUpdate.type && existing.granted_at
-								? this.calculatePermissionExpiry(permUpdate.type, new Date(existing.granted_at))?.toISOString() || null
-								: existing.expires_at,
-					};
-				} else {
-					// 新增权限
-					const now = new Date();
-					return {
-						name: permUpdate.name, // 直接存储数字映射值
-						type: permUpdate.type,
-						granted_at: now.toISOString(), // 使用当前时间
-						expires_at: this.calculatePermissionExpiry(permUpdate.type, now)?.toISOString() || null,
-						is_active: permUpdate.is_active,
-					};
-				}
+				const existing = existingPermissions.find((p) => p.name === permUpdate.name);
+				const duration: PermissionDuration = permUpdate.type === 'custom'
+					? { type: permUpdate.type, days: permUpdate.days }
+					: { type: permUpdate.type };
+				const grantedAt = existing ? existing.granted_at : new Date().toISOString();
+				const durationChanged = existing?.type !== duration.type ||
+					(duration.type === 'custom' && existing?.type === 'custom' && existing.days !== duration.days);
+				return {
+					...duration,
+					name: permUpdate.name,
+					is_active: permUpdate.is_active,
+					granted_at: grantedAt,
+					expires_at: grantedAt && durationChanged
+						? this.calculatePermissionExpiry(duration, new Date(grantedAt))?.toISOString() ?? null
+						: existing?.expires_at ?? null,
+				};
 			});
 
 			updateData.permissions = JSON.stringify(newPermissions);

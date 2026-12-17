@@ -551,6 +551,9 @@
 					.map((permission) => {
 						const permissionConfig = CONFIG.PERMISSIONS[permission.name] || { name: `权限${permission.name}`, icon: '❓' };
 						const permissionTypeConfig = CONFIG.PERMISSION_TYPES[permission.type] || { name: permission.type, icon: '❓' };
+						const permissionTypeName = permission.type === 'custom'
+							? `${permissionTypeConfig.name}（${permission.days} 天）`
+							: permissionTypeConfig.name;
 						const isActive = permission.is_active;
 						const isExpired = permission.expires_at && new Date(permission.expires_at) < new Date();
 
@@ -589,7 +592,7 @@
 						// 计算剩余天数
 						const calculateRemainingDays = () => {
 							if (!permission.expires_at) {
-								return '永久';
+								return permission.type === 'permanent' ? '永久' : '待激活';
 							}
 							const now = new Date();
 							const expiresDate = new Date(permission.expires_at);
@@ -611,7 +614,7 @@
 						const popoverContent = `
 							<div class="permission-popover">
 								<div class="mb-1">
-									<strong>权限类型:</strong> ${escapeHtml(permissionTypeConfig.name)}
+									<strong>权限类型:</strong> ${escapeHtml(permissionTypeName)}
 								</div>
 								<div class="mb-1">
 									<strong>激活时间:</strong> <small>${grantedTime}</small>
@@ -931,8 +934,8 @@
 							</select>
 						</div>
 						<div class="col-3">
-							<label class="form-label small">类型</label>
-							<select class="form-select form-select-sm" name="edit_permission_type_${configId}" required>
+							<label class="form-label small" for="edit_permission_type_${configId}">类型</label>
+							<select class="form-select form-select-sm" id="edit_permission_type_${configId}" required>
 								<option value="">选择类型</option>
 								${typeOptions}
 							</select>
@@ -950,8 +953,22 @@
 							</button>
 						</div>
 					</div>
+					<div class="mt-2" hidden>
+						<label class="form-label small" for="edit_permission_days_${configId}">有效天数</label>
+						<input class="form-control form-control-sm" id="edit_permission_days_${configId}" type="number" min="1" max="365000" step="1" required disabled>
+					</div>
 				`;
 
+				const typeSelect = configDiv.querySelector(`#edit_permission_type_${configId}`);
+				const daysInput = configDiv.querySelector(`#edit_permission_days_${configId}`);
+				if (existingPermission?.type === 'custom') daysInput.value = existingPermission.days;
+				const updateDaysInput = () => {
+					const isCustom = typeSelect.value === 'custom';
+					daysInput.parentElement.hidden = !isCustom;
+					daysInput.disabled = !isCustom;
+				};
+				typeSelect.addEventListener('change', updateDaysInput);
+				updateDaysInput();
 				container.appendChild(configDiv);
 			}
 
@@ -983,7 +1000,7 @@
 				const permissions = collectEditPermissionConfigs();
 
 				// 验证权限配置
-				if (!validateEditPermissionConfigs(permissions)) {
+				if (!permissions || !validateEditPermissionConfigs(permissions)) {
 					return;
 				}
 
@@ -1028,20 +1045,24 @@
 				const container = document.getElementById('editPermissionConfigs');
 				const permissions = [];
 
-				Array.from(container.children).forEach((item) => {
+				for (const item of container.children) {
 					const configId = item.getAttribute('data-config-id');
 					const nameSelect = item.querySelector(`select[name="edit_permission_name_${configId}"]`);
-					const typeSelect = item.querySelector(`select[name="edit_permission_type_${configId}"]`);
+					const typeSelect = item.querySelector(`#edit_permission_type_${configId}`);
 					const activeSelect = item.querySelector(`select[name="edit_permission_active_${configId}"]`);
+					const daysInput = item.querySelector(`#edit_permission_days_${configId}`);
 
-					if (nameSelect && typeSelect && activeSelect && nameSelect.value && typeSelect.value) {
+					const isCustom = typeSelect.value === 'custom';
+					if (isCustom && (!nameSelect.reportValidity() || !daysInput.reportValidity())) return null;
+					if (nameSelect.value && typeSelect.value) {
 						permissions.push({
 							name: parseInt(nameSelect.value),
 							type: typeSelect.value,
+							...(isCustom ? { days: daysInput.valueAsNumber } : {}),
 							is_active: activeSelect.value === 'true',
 						});
 					}
-				});
+				}
 
 				return permissions;
 			}

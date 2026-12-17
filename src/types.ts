@@ -1,5 +1,6 @@
 import type { D1Database } from './db/d1-http';
 export type { D1Database } from './db/d1-http';
+export type { PermissionConfig } from './db/schema';
 
 export enum PermissionType {
   TEMPORARY = 'temporary',
@@ -8,6 +9,7 @@ export enum PermissionType {
   HALFYEARLY = 'halfyearly',
   YEARLY = 'yearly',
   PERMANENT = 'permanent',
+  CUSTOM = 'custom',
 }
 
 export enum KeycardStatus {
@@ -15,14 +17,6 @@ export enum KeycardStatus {
   EXPIRED = 'expired',
   DISABLED = 'disabled',
   ADMIN = 'admin',
-}
-
-export interface PermissionConfig {
-  name: number;
-  type: PermissionType;
-  granted_at: string | null;
-  expires_at: string | null;
-  is_active: boolean;
 }
 
 export interface Keycard {
