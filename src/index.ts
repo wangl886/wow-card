@@ -19,9 +19,14 @@ export function canGenerateKeycards(status: string): boolean {
 }
 
 const REQUIRED_GENERATE_KEY = 'wow2026';
+const TEMPORARY_KEYCARD_CREATOR = 'ZXCC123455';
 
 export function isValidGenerateKey(value: unknown): value is string {
 	return value === REQUIRED_GENERATE_KEY;
+}
+
+export function isTemporaryKeycardCreator(creatorCode: unknown): creatorCode is string {
+	return creatorCode === TEMPORARY_KEYCARD_CREATOR;
 }
 
 const encrypt = (word: string, iv1: string) => {
@@ -193,12 +198,22 @@ router.add('POST', '/api/v1/keycards/generate', async (request: Request, env: En
 			return errorResponse('生成者卡密代码不能为空', 400);
 		}
 
+		const requestsTemporary = permissions.some((config) => config.type === 'temporary');
+		if (requestsTemporary && !isTemporaryKeycardCreator(creator_keycard_code)) {
+			return errorResponse('无权创建测试卡', 403);
+		}
+
 		const { keycardDB } = getDatabase(env);
 
-		// 检查生成者是否存在
-		const creator = await keycardDB.getKeycardByCode(creator_keycard_code);
+		// 测试卡需要服务端确认实际登录的管理员就是允许的创建者，不能只信任请求体里的创建者代码。
+		const creator = requestsTemporary
+			? await authenticatedKeycard(request, env)
+			: await keycardDB.getKeycardByCode(creator_keycard_code);
 		if (!creator) {
-			return errorResponse('生成者卡密不存在', 404);
+			return errorResponse(requestsTemporary ? '无权创建测试卡' : '生成者卡密不存在', requestsTemporary ? 403 : 404);
+		}
+		if (requestsTemporary && creator.keycard_code !== creator_keycard_code) {
+			return errorResponse('无权创建测试卡', 403);
 		}
 
 		if (!canGenerateKeycards(creator.status)) {
@@ -232,9 +247,10 @@ router.add('POST', '/api/v1/keycards/trial', async (request: Request, env: Env) 
 		const body = await parseJsonBody(request);
 		const { device } = body as any;
 		const deviceId = typeof device === 'string' ? device.trim() : '';
+		const operator = await authenticatedKeycard(request, env);
 
-		if (!deviceId) {
-			return errorResponse('设备不能为空', 400);
+		if (!operator || !isTemporaryKeycardCreator(operator.keycard_code)) {
+			return errorResponse('无权创建测试卡', 403);
 		}
 
 		const { keycardDB } = getDatabase(env);
@@ -578,19 +594,24 @@ router.add('PUT', '/api/v1/admin/keycards/:code/manage', async (request: Request
 		if (status && !['active', 'expired', 'disabled', 'admin'].includes(status)) {
 			return errorResponse('无效的卡密状态', 400);
 		}
-		if (permissions != null) {
-			if (!Array.isArray(permissions) || permissions.some((permission) => !permission ||
-				(permission.type !== 'custom' && !permissionTypes.includes(permission.type)))) {
+		const permissionOverrides = permissions as Array<Record<string, unknown>> | null | undefined;
+		if (permissionOverrides != null) {
+			if (!Array.isArray(permissionOverrides) || permissionOverrides.some((permission) => !permission ||
+				(permission.type !== 'custom' && !permissionTypes.includes(permission.type as typeof permissionTypes[number])))) {
 				return errorResponse('权限配置无效', 400);
 			}
-			if (permissions.some((permission) => {
+			if (permissionOverrides.some((permission) => {
 				if (permission.type !== 'custom') return false;
 				if ('remaining_days' in permission && permission.remaining_days === null) return false;
-				const days = 'remaining_days' in permission ? permission.remaining_days : permission.days;
-				return !Number.isInteger(days) || days < 1 || days > MAX_CUSTOM_PERMISSION_DAYS;
+				const days: unknown = 'remaining_days' in permission ? permission.remaining_days : permission.days;
+				return typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MAX_CUSTOM_PERMISSION_DAYS;
 			})) {
 				return errorResponse(`自定义天数必须为 1 到 ${MAX_CUSTOM_PERMISSION_DAYS} 的整数`, 400);
 			}
+		}
+		if (permissionOverrides?.some((permission) => permission.type === 'temporary') &&
+			!isTemporaryKeycardCreator((await authenticatedKeycard(request, env))?.keycard_code)) {
+			return errorResponse('无权创建测试卡', 403);
 		}
 
 		const { keycardDB } = getDatabase(env);
