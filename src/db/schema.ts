@@ -4,6 +4,10 @@ import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
 export const permissionTypes = ['temporary', 'monthly', 'quarterly', 'halfyearly', 'yearly', 'permanent'] as const;
 export type PresetPermissionType = (typeof permissionTypes)[number];
 export type PermissionDuration = { type: PresetPermissionType } | { type: 'custom'; days: number };
+export type PermissionUpdate = (PermissionDuration | { type: 'custom'; remaining_days: number | null }) & {
+	name: number;
+	is_active: boolean;
+};
 export const MAX_CUSTOM_PERMISSION_DAYS = 365_000;
 export type PermissionType = PermissionDuration['type'];
 

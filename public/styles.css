@@ -295,8 +295,49 @@ body {
 	transition: background-color 0.2s ease;
 }
 
+.keycard-management-page {
+	min-height: 100dvh;
+}
+
+.keycard-management {
+	min-height: 24rem;
+	height: 100vh;
+	height: 100dvh;
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr);
+	padding-bottom: 0.5rem;
+}
+
+.keycard-management .navbar-nav {
+	flex-flow: row wrap;
+	align-items: center;
+	justify-content: flex-end;
+	row-gap: 0.25rem;
+}
+
+.keycard-management-main {
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr);
+	gap: 0.75rem;
+}
+
+.keycard-management-list {
+	display: grid;
+	min-width: 0;
+}
+
+.keycard-management-list > .card,
+.keycard-management-list .card-body {
+	min-height: 0;
+}
+
+#keycardTableContainer,
 #keycardTableViewport {
-	max-height: min(72vh, 56rem);
+	height: 100%;
+}
+
+#keycardTableViewport {
+	--keycard-cell-padding: 3px;
 	overflow: auto;
 	overflow-anchor: none;
 }
@@ -311,7 +352,7 @@ body {
 }
 
 #keycardTableBody tr[aria-rowindex] > td {
-	padding-block: 5px;
+	padding-block: var(--keycard-cell-padding);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -327,12 +368,22 @@ body {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
-	max-height: 60px;
+	align-content: start;
+	gap: 2px;
+	max-height: calc(var(--keycard-row-height) - 2 * var(--keycard-cell-padding) - 1px);
 	overflow: auto;
 }
 
 #keycardTableBody .keycard-permissions .permission-badge {
 	flex: none;
+	margin: 0;
+	padding: 1px 4px;
+	font-size: 0.6875rem;
+	line-height: 13px;
+}
+
+#keycardTableBody .keycard-code {
+	padding: 0.25rem 0.45rem;
 }
 
 #keycardTableBody .action-buttons {
@@ -1093,24 +1144,6 @@ body {
 	font-size: 0.8125rem;
 }
 
-#keycardTableViewport {
-	--keycard-row-height: 64px;
-}
-
-#keycardTableBody tr[aria-rowindex] > td {
-	padding-block: 3px;
-}
-
-#keycardTableBody .keycard-permissions {
-	max-height: 52px;
-}
-
-#keycardTableBody .keycard-permissions .permission-badge {
-	padding: 0.15rem 0.3rem;
-	margin: 0.08rem;
-	font-size: 0.6875rem;
-}
-
 #keycardTableBody .device-count-badge {
 	width: 24px;
 	height: 24px;
@@ -1160,9 +1193,5 @@ body {
 
 	.card-body {
 		padding: 0.65rem;
-	}
-
-	#keycardTableViewport {
-		max-height: 68vh;
 	}
 }

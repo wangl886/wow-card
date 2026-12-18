@@ -8,8 +8,11 @@ import {
 	PERMISSION_DURATIONS,
 	type PermissionConfig,
 	type PermissionDuration,
+	type PermissionUpdate,
 	type PresetPermissionType,
 } from './schema';
+
+const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
 // 卡密相关数据库操作（Drizzle ORM 版本）
 export class KeycardDB {
@@ -366,17 +369,14 @@ export class KeycardDB {
 
 	// 管理员统一更新接口：直接接收数字映射值
 	async adminUpdateKeycard(
-		keycardCode: string,
+		keycard: Keycard,
 		updates: {
 			keycard_code?: string;
 			status?: KeycardStatus;
-			permissions?: Array<PermissionDuration & { name: number; is_active: boolean }>;
+			permissions?: PermissionUpdate[];
 			notes?: string;
 		},
 	): Promise<boolean> {
-		const keycard = await this.getKeycardByCode(keycardCode);
-		if (!keycard) return false;
-
 		const updateData: any = {};
 
 		// 更新状态
@@ -387,25 +387,50 @@ export class KeycardDB {
 		// 更新权限
 		if (updates.permissions) {
 			const existingPermissions: PermissionConfig[] = JSON.parse(keycard.permissions) || [];
+			const now = new Date();
+			const newPermissions: PermissionConfig[] = [];
 
-			const newPermissions = updates.permissions.map((permUpdate) => {
+			for (const permUpdate of updates.permissions) {
 				const existing = existingPermissions.find((p) => p.name === permUpdate.name);
+				const grantedAt = existing ? existing.granted_at : now.toISOString();
+				const state = { name: permUpdate.name, is_active: permUpdate.is_active, granted_at: grantedAt };
+
+				if ('remaining_days' in permUpdate) {
+					const remainingDays = permUpdate.remaining_days;
+					if (remainingDays === null) {
+						// 输入框按整天显示，未改动时保留精确到期时间。
+						if (!existing) return false;
+						if (existing.type === 'custom') {
+							newPermissions.push({ ...existing, ...state });
+							continue;
+						}
+						if (!existing.expires_at) return false;
+						const days = Math.max(1, Math.ceil((Date.parse(existing.expires_at) - now.getTime()) / MILLISECONDS_PER_DAY));
+						newPermissions.push({ ...state, type: 'custom', days, expires_at: existing.expires_at });
+					} else {
+						newPermissions.push({
+							...state,
+							type: 'custom',
+							days: remainingDays,
+							expires_at: grantedAt ? new Date(now.getTime() + remainingDays * MILLISECONDS_PER_DAY).toISOString() : null,
+						});
+					}
+					continue;
+				}
+
 				const duration: PermissionDuration = permUpdate.type === 'custom'
 					? { type: permUpdate.type, days: permUpdate.days }
 					: { type: permUpdate.type };
-				const grantedAt = existing ? existing.granted_at : new Date().toISOString();
 				const durationChanged = existing?.type !== duration.type ||
 					(duration.type === 'custom' && existing?.type === 'custom' && existing.days !== duration.days);
-				return {
+				newPermissions.push({
+					...state,
 					...duration,
-					name: permUpdate.name,
-					is_active: permUpdate.is_active,
-					granted_at: grantedAt,
 					expires_at: grantedAt && durationChanged
 						? this.calculatePermissionExpiry(duration, new Date(grantedAt))?.toISOString() ?? null
 						: existing?.expires_at ?? null,
-				};
-			});
+				});
+			}
 
 			updateData.permissions = JSON.stringify(newPermissions);
 		}
@@ -418,7 +443,7 @@ export class KeycardDB {
 			updateData.notes = updates.notes || null;
 		}
 
-		await this.db.update(keycards).set(updateData).where(eq(keycards.keycard_code, keycardCode));
+		await this.db.update(keycards).set(updateData).where(eq(keycards.keycard_code, keycard.keycard_code));
 		return true;
 	}
 

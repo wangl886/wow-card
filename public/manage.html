@@ -11,8 +11,8 @@
 		<!-- 自定义样式 -->
 		<link href="styles.css" rel="stylesheet" />
 	</head>
-	<body>
-		<div class="container-fluid">
+	<body class="keycard-management-page">
+		<div class="container-fluid keycard-management">
 			<!-- 顶部导航栏 -->
 			<nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
 				<div class="container-fluid">
@@ -37,9 +37,9 @@
 			</nav>
 
 			<!-- 主要内容区域 -->
-			<div class="row">
+			<main class="keycard-management-main">
 				<!-- 搜索和操作区域 -->
-				<div class="col-12 mb-4">
+				<div>
 					<div class="card shadow-sm">
 						<div class="card-body">
 							<div class="row align-items-center">
@@ -71,7 +71,7 @@
 				</div>
 
 				<!-- 卡密列表区域 -->
-				<div class="col-12">
+				<div class="keycard-management-list">
 					<div class="card shadow-sm">
 						<div class="card-body p-0">
 							<!-- 加载状态 -->
@@ -95,15 +95,15 @@
 									<table class="table table-hover mb-0">
 										<colgroup>
 											<col style="width: 40px">
-											<col span="2" style="width: 136px">
-											<col style="width: 72px">
+											<col span="2" style="width: 120px">
+											<col style="width: 68px">
 											<col>
-											<col style="width: 88px">
-											<col style="width: 176px">
-											<col style="width: 124px">
-											<col style="width: 96px">
-											<col style="width: 136px">
-											<col style="width: 104px">
+											<col style="width: 76px">
+											<col style="width: 160px">
+											<col style="width: 114px">
+											<col style="width: 84px">
+											<col style="width: 126px">
+											<col style="width: 92px">
 											<col style="width: 126px">
 										</colgroup>
 										<thead>
@@ -144,7 +144,7 @@
 						</div>
 					</div>
 				</div>
-			</div>
+			</main>
 		</div>
 
 		<!-- 编辑卡密模态框 -->
@@ -309,7 +309,7 @@
 			let currentEditingKeycard = null;
 			let editPermissionConfigCounter = 0;
 			let selectedKeycards = new Set(); // 选中的卡密代码集合
-			const KEYCARD_ROW_HEIGHT = 64;
+			const KEYCARD_ROW_HEIGHT = 44;
 			const KEYCARD_OVERSCAN = 5;
 			const renderedKeycardRows = new Map();
 			let currentDisplayData = [];
@@ -612,17 +612,19 @@
 			 */
 			function createKeycardRow(keycard) {
 				const row = document.createElement('tr');
+				const now = Date.now();
 
 				// 格式化权限显示 - 使用图标，按类型差异化样式，保留过期状态样式
 				const permissionsHtml = keycard.permissions
 					.map((permission) => {
 						const permissionConfig = CONFIG.PERMISSIONS[permission.name] || { name: `权限${permission.name}`, icon: '❓' };
 						const permissionTypeConfig = CONFIG.PERMISSION_TYPES[permission.type] || { name: permission.type, icon: '❓' };
-						const permissionTypeName = permission.type === 'custom'
+						const permissionTypeName = permission.type === 'custom' && !permission.expires_at
 							? `${permissionTypeConfig.name}（${permission.days} 天）`
 							: permissionTypeConfig.name;
 						const isActive = permission.is_active;
-						const isExpired = permission.expires_at && new Date(permission.expires_at) < new Date();
+						const daysLeft = permission.expires_at ? getRemainingDays(Date.parse(permission.expires_at), now) : null;
+						const isExpired = daysLeft === 0;
 
 						// 添加类型样式和过期状态样式
 						let badgeClass = 'permission-badge';
@@ -656,22 +658,9 @@
 						const grantedTime = formatTime(permission.granted_at);
 						const expiresTime = formatTime(permission.expires_at);
 
-						// 计算剩余天数
-						const calculateRemainingDays = () => {
-							if (!permission.expires_at) {
-								return permission.type === 'permanent' ? '永久' : '待激活';
-							}
-							const now = new Date();
-							const expiresDate = new Date(permission.expires_at);
-							const diffMs = expiresDate - now;
-							const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-							if (diffDays <= 0) {
-								return '0 天（已过期）';
-							}
-							return `${diffDays} 天`;
-						};
-
-						const remainingDays = calculateRemainingDays();
+						const remainingDays = daysLeft === null
+							? (permission.type === 'permanent' ? '永久' : '待激活')
+							: daysLeft === 0 ? '0 天（已过期）' : `${daysLeft} 天`;
 
 						// 构建Bootstrap popover内容 (HTML格式)
 						const statusBadge = !isActive ? '<span class="badge bg-secondary ms-1">已禁用</span>' :
@@ -803,13 +792,8 @@
 					if (hasPermanent) return '永久';
 					if (!latest) return '';
 
-					const now = Date.now();
-					const diffMs = latest - now;
-					if (diffMs <= 0) return '';
-
-					const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-					// 只显示剩余天数，例如“3 天”
-					return `${diffDays}`;
+					const daysLeft = getRemainingDays(latest, now);
+					return daysLeft > 0 ? String(daysLeft) : '';
 				})();
 
 				const selectionCellContent = isAdminUser
@@ -900,6 +884,10 @@
 				} catch (error) {
 					return '格式错误';
 				}
+			}
+
+			function getRemainingDays(expiresAt, now = Date.now()) {
+				return Math.max(0, Math.ceil((expiresAt - now) / 86_400_000));
 			}
 
 			/**
@@ -1027,14 +1015,23 @@
 				`;
 
 				const typeSelect = configDiv.querySelector(`#edit_permission_type_${configId}`);
+				const nameSelect = configDiv.querySelector(`select[name="edit_permission_name_${configId}"]`);
 				const daysInput = configDiv.querySelector(`#edit_permission_days_${configId}`);
-				if (existingPermission?.type === 'custom') daysInput.value = existingPermission.days;
 				const updateDaysInput = () => {
 					const isCustom = typeSelect.value === 'custom';
 					daysInput.parentElement.hidden = !isCustom;
 					daysInput.disabled = !isCustom;
+					if (!isCustom) return;
+
+					const permission = currentEditingKeycard?.permissions.find(({ name }) => String(name) === nameSelect.value);
+					const days = permission?.expires_at
+						? getRemainingDays(Date.parse(permission.expires_at))
+						: permission?.type === 'custom' ? permission.days : null;
+					daysInput.value = Number.isFinite(days) ? String(days) : '';
+					daysInput.defaultValue = daysInput.value;
 				};
 				typeSelect.addEventListener('change', updateDaysInput);
+				nameSelect.addEventListener('change', updateDaysInput);
 				updateDaysInput();
 				container.appendChild(configDiv);
 			}
@@ -1120,12 +1117,13 @@
 					const daysInput = item.querySelector(`#edit_permission_days_${configId}`);
 
 					const isCustom = typeSelect.value === 'custom';
-					if (isCustom && (!nameSelect.reportValidity() || !daysInput.reportValidity())) return null;
+					const keepExpiry = daysInput.defaultValue !== '' && daysInput.value === daysInput.defaultValue;
+					if (isCustom && (!nameSelect.reportValidity() || (!keepExpiry && !daysInput.reportValidity()))) return null;
 					if (nameSelect.value && typeSelect.value) {
 						permissions.push({
 							name: parseInt(nameSelect.value),
 							type: typeSelect.value,
-							...(isCustom ? { days: daysInput.valueAsNumber } : {}),
+							...(isCustom ? { remaining_days: keepExpiry ? null : daysInput.valueAsNumber } : {}),
 							is_active: activeSelect.value === 'true',
 						});
 					}

@@ -5,6 +5,7 @@ import type { Keycard, PermissionConfig } from '../src/db/schema';
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 describe('legacy API contract', () => {
@@ -85,11 +86,13 @@ describe('custom permission duration', () => {
     return card;
   }
 
-  function editPermission(type: string, days?: unknown) {
+  function editPermission(type: string, days?: unknown, useRemainingDays = false) {
     return handleRequest(new Request('https://api.example.test/api/v1/admin/keycards/TESTCARD01/manage', {
       method: 'PUT',
       headers: { Authorization: 'Bearer TESTADMIN1', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ permissions: [{ name: 1, type, days, is_active: true }] }),
+      body: JSON.stringify({ permissions: [{
+        name: 1, type, ...(useRemainingDays ? { remaining_days: days } : { days }), is_active: true,
+      }] }),
     }));
   }
 
@@ -113,13 +116,34 @@ describe('custom permission duration', () => {
     const original = card.permissions;
     for (const days of [undefined, 0, -1, 1.5, '7', 365001]) {
       expect((await editPermission('custom', days)).status).toBe(400);
+      expect((await editPermission('custom', days, true)).status).toBe(400);
     }
     expect(card.permissions).toBe(original);
   });
 
+  it('keeps the exact expiry on a default value and applies a changed remaining duration from the save time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-05T12:00:00.000Z'));
+    const granted_at = '2026-01-01T00:00:00.000Z';
+    const expires_at = '2026-01-08T00:00:00.000Z';
+    const card = mockCard([{ name: 1, type: 'monthly', granted_at, expires_at, is_active: true }]);
+
+    expect((await editPermission('custom', null, true)).status).toBe(200);
+    expect(JSON.parse(card.permissions)[0]).toMatchObject({ type: 'custom', days: 3, granted_at, expires_at });
+
+    expect((await editPermission('custom', 5, true)).status).toBe(200);
+    expect(JSON.parse(card.permissions)[0]).toMatchObject({
+      type: 'custom', days: 5, granted_at, expires_at: '2026-01-10T12:00:00.000Z',
+    });
+
+    vi.setSystemTime(new Date('2026-01-11T00:00:00.000Z'));
+    expect((await editPermission('custom', null, true)).status).toBe(200);
+    expect(JSON.parse(card.permissions)[0].expires_at).toBe('2026-01-10T12:00:00.000Z');
+  });
+
   it('starts an unactivated custom duration on first verification', async () => {
     const card = mockCard([{ name: 1, type: 'monthly', granted_at: null, expires_at: null, is_active: true }]);
-    expect((await editPermission('custom', 7)).status).toBe(200);
+    expect((await editPermission('custom', 7, true)).status).toBe(200);
     expect(JSON.parse(card.permissions)[0]).toMatchObject({ type: 'custom', days: 7, expires_at: null });
 
     const response = await handleRequest(new Request('https://api.example.test/api/v1/keycards/TESTCARD01/verify', {

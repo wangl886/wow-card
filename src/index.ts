@@ -573,8 +573,12 @@ router.add('PUT', '/api/v1/admin/keycards/:code/manage', async (request: Request
 				(permission.type !== 'custom' && !permissionTypes.includes(permission.type)))) {
 				return errorResponse('权限配置无效', 400);
 			}
-			if (permissions.some(({ type, days }) => type === 'custom' &&
-				(!Number.isInteger(days) || days < 1 || days > MAX_CUSTOM_PERMISSION_DAYS))) {
+			if (permissions.some((permission) => {
+				if (permission.type !== 'custom') return false;
+				if ('remaining_days' in permission && permission.remaining_days === null) return false;
+				const days = 'remaining_days' in permission ? permission.remaining_days : permission.days;
+				return !Number.isInteger(days) || days < 1 || days > MAX_CUSTOM_PERMISSION_DAYS;
+			})) {
 				return errorResponse(`自定义天数必须为 1 到 ${MAX_CUSTOM_PERMISSION_DAYS} 的整数`, 400);
 			}
 		}
@@ -588,10 +592,10 @@ router.add('PUT', '/api/v1/admin/keycards/:code/manage', async (request: Request
 		}
 
 		// 执行统一更新
-		const updateSuccess = await keycardDB.adminUpdateKeycard(code, { status, permissions, keycard_code, notes });
+		const updateSuccess = await keycardDB.adminUpdateKeycard(keycard, { status, permissions, keycard_code, notes });
 
 		if (!updateSuccess) {
-			return errorResponse('更新卡密失败', 500);
+			return errorResponse('请填写自定义有效天数', 400);
 		}
 
 		// 获取更新后的卡密信息
