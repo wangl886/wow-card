@@ -25,7 +25,7 @@ function page(name: string, login?: { is_admin: boolean }) {
     data: { message: '登录验证成功', data: { keycard_code: 'TESTADMIN1', status: 'admin', is_admin: true, permissions: 'all' } },
   }), { status: 200 }));
   const context = vm.createContext({
-    document, fetch, Headers, console,
+    document, fetch, Headers, Response, console,
     window: { location: { href: '' } },
     localStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -70,6 +70,44 @@ describe('migrated management pages', () => {
     const settings = page('settings', { is_admin: false });
     expect(vm.runInContext('checkAdminAccess()', settings.context)).toBe(false);
     expect(settings.context.window.location.href).toBe('manage.html');
+  });
+
+  it('hides the generation key and sends the fixed value wow2026 with the admin request', async () => {
+    const { context, document, fetch } = page('generate', { is_admin: true });
+    context.bootstrap = { Toast: class { show() {} } };
+    expect(vm.runInContext('checkLoginStatus()', context)).toBe(true);
+    const html = readFileSync('public/generate.html', 'utf8');
+    const form = html.match(/<form id="generateForm">[\s\S]*?<\/form>/)?.[0] ?? '';
+    expect(form).not.toContain('生成密钥');
+    expect(form).not.toContain('generateKey');
+    expect(form).not.toContain('generate_key');
+    expect(form).not.toContain('wow2026');
+    expect(html.match(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g)?.join('')).toContain('wow2026');
+    expect(vm.runInContext('GENERATE_KEY', context)).toBe('wow2026');
+    document.getElementById('permissionConfigs').children = [{
+      getAttribute: () => '1',
+      querySelector: (selector: string) => selector.includes('name_')
+        ? { value: '1' }
+        : { value: 'monthly' },
+    }];
+    const submit = () => vm.runInContext('handleGenerateSubmit({ preventDefault() {} })', context);
+    document.getElementById('generateCount').valueAsNumber = 2;
+    fetch.mockResolvedValueOnce(new Response(JSON.stringify({
+      success: true,
+      data: { data: { codes: ['GENERATED1', 'GENERATED2'], count: 2 } },
+    }), { status: 200 }));
+    await submit();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/v1/keycards/generate');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer TESTADMIN1');
+    expect(JSON.parse(String(init.body))).toEqual({
+      permissions: [{ name: 1, type: 'monthly' }],
+      count: 2,
+      creator_keycard_code: 'TESTADMIN1',
+      generate_key: 'wow2026',
+    });
+    expect(document.getElementById('generatedCode').textContent).toBe('GENERATED1\nGENERATED2');
   });
 
   it('escapes notes and devices when rendering cards', () => {

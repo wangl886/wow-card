@@ -18,6 +18,12 @@ export function canGenerateKeycards(status: string): boolean {
 	return status === 'admin';
 }
 
+const REQUIRED_GENERATE_KEY = 'wow2026';
+
+export function isValidGenerateKey(value: unknown): value is string {
+	return value === REQUIRED_GENERATE_KEY;
+}
+
 const encrypt = (word: string, iv1: string) => {
 	const iv = CryptoJS.enc.Utf8.parse(iv1);
 
@@ -163,7 +169,11 @@ router.add('GET', '/health', async () => {
 router.add('POST', '/api/v1/keycards/generate', async (request: Request, env: Env) => {
 	try {
 		const body = await parseJsonBody(request);
-		const { permissions, creator_keycard_code, count = 1 } = body as any;
+		const { permissions, creator_keycard_code, count = 1, generate_key } = body as any;
+
+		if (!isValidGenerateKey(generate_key)) {
+			return errorResponse('生成密钥无效', 400);
+		}
 
 		if (!Number.isInteger(count) || count < 1 || count > 100) {
 			return errorResponse('生成数量必须为 1 到 100 的整数', 400);

@@ -126,6 +126,7 @@
 		<script src="config.js"></script>
 		<script>
 			// 全局变量
+			const GENERATE_KEY = 'wow2026';
 			let userLoginData = null;
 			let permissionConfigCounter = 0;
 			let isGenerating = false;
@@ -330,6 +331,7 @@
 							permissions,
 							count,
 							creator_keycard_code: userLoginData.keycard_code,
+							generate_key: GENERATE_KEY,
 						}),
 					});
 
